@@ -15,15 +15,18 @@ Shift             sprint; in the air, dash (once per jump)
 Space             jump; at a ledge while pushing forward, mantle; on a wall, kick off
 Ctrl or C         crouch; while sprinting, slide (jump out of it to keep the speed)
 Right mouse / G   grappling hook: hold to reel in, let go to fly on, Space to kick off the rope
-R                 restart the course
-F                 back to the last ring
+1 / 2 / 3         Proving Lane / Gauntlet / ring course
+R                 start the current place over
+F                 back to the last checkpoint
 H                 hide / show the help
 Esc               free the mouse (click to capture it again)
 
 The crosshair turns orange when the hook can reach what you're looking at.
 
-The course: fly through the 12 rings in order. The clock starts at ring 1 and stops at
-the finish; your best time is kept.
+You start in the Proving Lane: seven moves, taught one at a time.
+Then press 2 for the Gauntlet, every move in one timed run (your best time is kept).
+Blue walls are for running on, orange blocks for hooking.
+3 is a ring course with free-play blocks around it.
 
 Found a bug? Tell me what you were doing, and send the log:
 %APPDATA%\Godot\app_userdata\Movement Prototype\logs\godot.log

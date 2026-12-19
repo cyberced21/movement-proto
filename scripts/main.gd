@@ -1,18 +1,25 @@
 extends Node3D
-## The movement prototype: a blank gray map with obstacles, a timed ring course and a HUD.
-## Everything is built in code (no art): see _build_course for the route and _build_extras for
-## the free-play blocks around it.
+## The movement prototype: a blank gray world with three places to move in, a HUD and no art.
+##   1  the Proving Lane: seven moves taught one at a time (scripts/proving.gd)
+##   2  the Gauntlet: every move in one timed run (scripts/proving.gd)
+##   3  the ring course and free-play blocks (_build_course, _build_extras)
+## You start in the Proving Lane.
 ##
-## R  restart the course    F  back to the last ring    H  hide / show the help
+## R  start the current place over    F  back to the last checkpoint    H  hide / show the help
 ## Esc frees the mouse; click to capture it again.
+
+enum Area { LANE, GAUNTLET, RINGS }
 
 const SPAWN := Vector3(0, 0.1, 0)
 const SPAWN_FACING := Vector3(0, 0, -1)
 const FALL_Y := -25.0
 const GRID_TEX_SIZE := 128
+const AREA_NAMES := ["Proving Lane", "Gauntlet", "Ring course"]
 
 var player: Player
 var course: Course
+var proving: Proving
+var area := Area.LANE
 var _grid: ImageTexture
 var _hud_time: Label
 var _hud_info: Label
@@ -31,23 +38,53 @@ func _ready() -> void:
 	_build_environment()
 	_build_course()
 	_build_extras()
+	proving = Proving.new()
+	proving.name = "Proving"
+	proving.main = self
+	add_child(proving)
+	proving.build()
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
-	player.teleport(SPAWN, SPAWN_FACING)
 	course.player = player
-	course.reset()
+	proving.player = player
+	proving.gauntlet.player = player
 	course.finished.connect(_on_finished)
+	proving.gauntlet.finished.connect(_on_finished)
 	_build_hud()
+	go(Area.LANE)
+
+
+## Travels to an area's start and starts it over.
+func go(to: Area) -> void:
+	area = to
+	match to:
+		Area.LANE:
+			proving.reset_lane()
+			var at := proving.lane_start()
+			player.teleport(at[0], at[1])
+		Area.GAUNTLET:
+			var at: Array = proving.gauntlet.start_point
+			player.teleport(at[0], at[1])
+			proving.gauntlet.reset()
+		Area.RINGS:
+			player.teleport(SPAWN, SPAWN_FACING)
+			course.reset()
+	_banner(AREA_NAMES[to], 2.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match (event as InputEventKey).physical_keycode:
+		KEY_1:
+			go(Area.LANE)
+		KEY_2:
+			go(Area.GAUNTLET)
+		KEY_3:
+			go(Area.RINGS)
 		KEY_R:
-			player.teleport(SPAWN, SPAWN_FACING)
-			course.reset()
+			go(area)
 		KEY_F:
 			_respawn()
 		KEY_H:
@@ -55,22 +92,40 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if player.global_position.y < FALL_Y:
+	var p := player.global_position
+	var fell := p.y < FALL_Y
+	if area != Area.RINGS and proving.fallen(p) and (proving.in_lane(p) or proving.in_gauntlet(p)):
+		fell = true
+	if fell:
 		_respawn()
 
 
 func _respawn() -> void:
-	var at := course.respawn_point()
+	var at: Array
+	match area:
+		Area.LANE:
+			at = proving.lane_respawn()
+		Area.GAUNTLET:
+			at = proving.gauntlet.respawn_point()
+		Area.RINGS:
+			at = course.respawn_point()
 	if at.is_empty():
-		player.teleport(SPAWN, SPAWN_FACING)
+		go(area)
 	else:
 		player.teleport(at[0], at[1])
 
 
+func _active_course() -> Course:
+	return proving.gauntlet if area == Area.GAUNTLET else course
+
+
 func _process(delta: float) -> void:
-	var t := course.time
-	_hud_time.text = "%s   ring %d / %d   best %s" % [_clock(t), course.next, course.rings.size(),
-		_clock(course.best) if course.best < INF else "--"]
+	if area == Area.LANE:
+		_hud_time.text = "Proving Lane   %s" % proving.bay_name()
+	else:
+		var c := _active_course()
+		_hud_time.text = "%s   %s   ring %d / %d   best %s" % [AREA_NAMES[area], _clock(c.time), c.next,
+			c.rings.size(), _clock(c.best) if c.best < INF else "--"]
 	_hud_info.text = "%4.1f m/s   %s" % [player.speed(), player.state_name()]
 	_banner_left -= delta
 	_hud_banner.visible = _banner_left > 0.0
@@ -78,9 +133,12 @@ func _process(delta: float) -> void:
 
 
 func _on_finished(time: float, best: float, new_best: bool) -> void:
-	_hud_banner.text = ("New best!  %s" % _clock(time)) if new_best \
-		else ("%s   (best %s)" % [_clock(time), _clock(best)])
-	_banner_left = 4.0
+	_banner(("New best!  %s" % _clock(time)) if new_best else ("%s   (best %s)" % [_clock(time), _clock(best)]), 4.0)
+
+
+func _banner(text: String, seconds: float) -> void:
+	_hud_banner.text = text
+	_banner_left = seconds
 
 
 func _grapple_in_reach() -> bool:
@@ -159,10 +217,10 @@ func _make_grid() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _material(shade: float) -> StandardMaterial3D:
+func _material(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _grid
-	m.albedo_color = Color(shade, shade, shade)
+	m.albedo_color = c
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * 0.25  # one checker = 2 m
@@ -172,13 +230,15 @@ func _material(shade: float) -> StandardMaterial3D:
 
 
 ## A solid box: `bottom` centre-bottom point (or centre if `centred`), `size`, a gray `shade`.
-func box(at: Vector3, size: Vector3, shade := 0.7, rot := Vector3.ZERO, centred := false) -> StaticBody3D:
+## `tint` (if given) colours it instead of gray.
+func box(at: Vector3, size: Vector3, shade := 0.7, rot := Vector3.ZERO, centred := false,
+		tint := Color(0, 0, 0, 0)) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	var mesh := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
 	mesh.mesh = bm
-	mesh.material_override = _material(shade)
+	mesh.material_override = _material(tint if tint.a > 0.0 else Color(shade, shade, shade))
 	body.add_child(mesh)
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -302,8 +362,10 @@ func _build_hud() -> void:
 		"Right mouse / G: grappling hook. Hold to reel, let go to fly on, Space to kick off",
 		"Crosshair turns orange when the hook can reach",
 		"",
-		"Fly through the rings in order. The clock starts at ring 1.",
-		"R restart   F back to the last ring   H hide this   Esc free the mouse",
+		"Blue walls are for running on, orange blocks for hooking.",
+		"",
+		"1 Proving Lane (lessons)   2 Gauntlet (timed)   3 Ring course",
+		"R start over   F back to the last checkpoint   H hide this   Esc free the mouse",
 	])
 	_crosshair = Control.new()
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)

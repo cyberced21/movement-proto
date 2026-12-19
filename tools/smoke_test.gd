@@ -31,7 +31,50 @@ func _run() -> void:
 	await _ticks(10)
 	player = main.player
 	course = main.course
-	_check(player.is_on_floor(), "the player stands on the ground at the spawn")
+	_check(player.is_on_floor() and main.proving.in_lane(player.global_position), "you start standing in the Proving Lane")
+	var lane_bays: Array = main.proving.bays
+	_check(lane_bays.size() == 10, "the lane has its bays")
+	# every bay's start stands on something (fall checks would loop otherwise)
+	var all_stand := true
+	for b: Dictionary in lane_bays:
+		player.teleport(b["at"], b["facing"])
+		await _ticks(8)
+		if not player.is_on_floor() or main.proving.fallen(player.global_position):
+			all_stand = false
+			print("     bay start in the air: ", b["name"])
+	_check(all_stand, "every lane bay starts on solid ground")
+	# reaching a bay makes it the checkpoint
+	main.go(main.Area.LANE)
+	player.teleport(lane_bays[4]["at"], lane_bays[4]["facing"])
+	await _ticks(5)
+	player.teleport(lane_bays[4]["at"] + Vector3(0, -6, 0))
+	await _ticks(5)
+	_check(player.global_position.distance_to(lane_bays[4]["at"]) < 1.0, "falling in the lane puts you back at the bay you reached")
+
+	# the gauntlet: rings in order, respawns on solid ground
+	main.go(main.Area.GAUNTLET)
+	var g: Course = main.proving.gauntlet
+	g.best = INF
+	var respawns_ok := true
+	for i in g.rings.size():
+		var r: Dictionary = g.rings[i]
+		var n: Vector3 = r["normal"]
+		player.teleport(r["at"] - n - Vector3.UP * 1.1, n)
+		await _ticks(2)
+		player.teleport(r["at"] + n - Vector3.UP * 1.1, n)
+		await _ticks(2)
+		var at: Array = g.respawn_point()
+		player.teleport(at[0], at[1])
+		await _ticks(8)
+		if not player.is_on_floor():
+			respawns_ok = false
+			print("     gauntlet respawn in the air after ring ", i + 1)
+	_check(g.next == g.rings.size(), "the gauntlet's rings pass in order")
+	_check(respawns_ok, "every gauntlet respawn is on solid ground")
+
+	main.go(main.Area.RINGS)
+	await _ticks(5)
+	_check(player.is_on_floor(), "3 goes to the ring course")
 	_check(course.rings.size() == 12, "12 rings")
 
 	# the course: step through each ring along its normal

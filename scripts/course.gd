@@ -15,6 +15,9 @@ const LATER_COLOR := Color(0.85, 0.85, 0.85)
 
 var player: Player
 var rings: Array[Dictionary] = []  # {at, normal, radius, node}
+## Where a fall puts you back after each ring (feet, facing), if given; else just before the ring.
+var respawns: Array = []
+var start_point: Array = []  # feet, facing: where R puts you
 var next := 0
 var time := 0.0
 var running := false
@@ -22,15 +25,21 @@ var best := INF
 var _last_chest := Vector3.ZERO
 
 
-func _ready() -> void:
+## Each course keeps its best time under its own node name ("course", "gauntlet").
+func _section() -> String:
+	return String(name).to_lower()
+
+
+func _load_best() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE) == OK:
-		best = float(cfg.get_value("course", "best", INF))
+		best = float(cfg.get_value(_section(), "best", INF))
 
 
 ## Builds the rings from centres (and optional radii). Each faces along the line through its
 ## neighbours, so you fly straight through.
 func build(points: Array, radii: Dictionary = {}) -> void:
+	_load_best()
 	for i in points.size():
 		var at: Vector3 = points[i]
 		var prev: Vector3 = points[maxi(i - 1, 0)]
@@ -81,7 +90,9 @@ func reset() -> void:
 ## Where to put the player back after a fall: just before the last ring passed, facing the next.
 func respawn_point() -> Array:
 	if next == 0:
-		return []
+		return start_point
+	if next - 1 < respawns.size():
+		return respawns[next - 1]
 	var last: Dictionary = rings[next - 1]
 	var n: Vector3 = last["normal"]
 	return [last["at"] - Vector3.UP * 1.2, (rings[mini(next, rings.size() - 1)]["at"] - last["at"]).normalized() if next < rings.size() else n]
@@ -126,7 +137,8 @@ func _pass() -> void:
 		if new_best:
 			best = time
 			var cfg := ConfigFile.new()
-			cfg.set_value("course", "best", best)
+			cfg.load(SAVE)
+			cfg.set_value(_section(), "best", best)
 			cfg.save(SAVE)
 		finished.emit(time, best, new_best)
 	_paint()

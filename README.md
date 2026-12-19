@@ -20,14 +20,25 @@ Or open `project.godot` in Godot 4.7 and press F5.
 | Space | jump; at a ledge while pushing forward, mantle; on a wall, kick off |
 | Ctrl / C | crouch; while sprinting, slide (jump out of it to keep the speed) |
 | Right mouse / G | grappling hook: hold to reel, let go to fly on, Space to kick off the rope |
-| R | restart the course |
-| F | back to the last ring |
+| 1 / 2 / 3 | Proving Lane / Gauntlet / ring course |
+| R | start the current place over |
+| F | back to the last checkpoint |
 | H | hide / show the help |
 | Esc | free the mouse (click to capture) |
 
 The crosshair turns orange when the hook can reach what you're looking at (25 m).
 
-## The course
+## The Proving Grounds (you start here)
+
+An original training course over a pit. Blue walls are for running on and orange blocks are for hooking.
+
+- **1: the Proving Lane.** Seven bays teach one move each, with a sign: jump, mantle, slide,
+  wall-run, wall to wall, air dash, the hook (up a wall, then a swing). Fall and you're back at
+  the start of the furthest bay you reached.
+- **2: the Gauntlet.** Every move in one timed run through 10 rings, best time kept.
+- **3: the ring course** below.
+
+## The ring course
 
 Twelve rings, timed from ring 1 to the finish. The best time is kept in `user://best.cfg`.
 The route goes up the stairs, hooks up the tower, swings under the floating blocks, lands on the
@@ -46,7 +57,8 @@ random blocks, towers, wall pairs, floating blocks and ramps for free play.
 - `scripts/grapple.gd`: project-serotonin `scripts/grapple.gd` at `3fb3f87`, without its sound
   calls (they used the game's Sfx and fishing stand-ins), on from the start.
 - `audio/`: the old wind, slide and mantle sounds; `shaders/speed_lines.gdshader`, the old speed lines.
-- `scripts/main.gd` (map, HUD, inputs), `scripts/course.gd` (rings, timer): new.
+- `scripts/main.gd` (map, HUD, inputs, areas), `scripts/course.gd` (rings, timer),
+  `scripts/proving.gd` (the Proving Grounds): new.
 
 ## Test
 
