@@ -11,6 +11,9 @@ var fails := 0
 
 
 func _initialize() -> void:
+	# keep the player's saved feel out of the test (and put it back after)
+	if FileAccess.file_exists(Feel.SAVE):
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(Feel.SAVE), ProjectSettings.globalize_path(Feel.SAVE + ".bak"))
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	_run.call_deferred()
@@ -152,5 +155,133 @@ func _run() -> void:
 	await _ticks(3)
 	_check(player.global_position.y > -5.0, "falling off the world puts you back")
 
+	await _feel_checks()
+
 	print("smoke_test: " + ("all passed" if fails == 0 else "%d FAILED" % fails))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Feel.SAVE))
+	if FileAccess.file_exists(Feel.SAVE + ".bak"):
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(Feel.SAVE + ".bak"), ProjectSettings.globalize_path(Feel.SAVE))
 	quit(1 if fails else 0)
+
+
+# --- feel presets -----------------------------------------------------------------------------
+
+const FLAT := Vector3(2000, 0.05, 0)
+
+
+func _release_all() -> void:
+	for a in ["move_up", "move_down", "move_left", "move_right", "jump", "sprint", "crouch", "grapple"]:
+		Input.action_release(a)
+
+
+func _heading() -> float:
+	return Vector2(player.velocity.x, player.velocity.z).angle()
+
+
+## Speed of `preset` after jumping at 18 m/s heading -z then holding right in the air: how far
+## the velocity turned (radians) in 20 ticks.
+func _air_turn(preset: String) -> float:
+	Feel.apply(player, preset)
+	player.teleport(FLAT, Vector3(0, 0, -1))
+	await _ticks(5)
+	player.velocity = Vector3(0, 0, -minf(18.0, player.max_speed))
+	Input.action_press("jump")
+	await _ticks(2)
+	Input.action_release("jump")
+	await _ticks(2)
+	var h0 := _heading()
+	Input.action_press("move_right")
+	await _ticks(20)
+	var turned := absf(angle_difference(h0, _heading()))
+	_release_all()
+	await _ticks(60)
+	return turned
+
+
+func _feel_checks() -> void:
+	main.box(Vector3(2000, -1, 0), Vector3(600, 1, 600), 0.6)  # a big empty floor for these
+	await _ticks(2)
+	var all_ok := true
+	for preset: String in Feel.ORDER:
+		Feel.apply(player, preset)
+		player.teleport(FLAT, Vector3(0, 0, -1))
+		await _ticks(5)
+		Input.action_press("move_up")
+		Input.action_press("sprint")
+		await _ticks(120)
+		var spd := player.speed()
+		Input.action_press("jump")
+		await _ticks(2)
+		Input.action_release("jump")
+		var landed := false
+		for i in 150:
+			await physics_frame
+			if i > 5 and player.is_on_floor():
+				landed = true
+				break
+		_release_all()
+		await _ticks(30)
+		var ok := landed and spd > player.sprint_speed * 0.8 and spd < player.max_speed + 0.1
+		if not ok:
+			all_ok = false
+			print("     %s: sprint %.1f m/s (wants about %.1f), landed %s" % [preset, spd, player.sprint_speed, landed])
+	_check(all_ok, "every feel preset runs at its sprint speed and lands its jump")
+
+	var committed := await _air_turn("Committed runner")
+	var floaty := await _air_turn("Platformer")
+	var base := await _air_turn("Baseline")
+	_check(committed < 0.25 and committed < base and base < floaty,
+		"turning in the air at speed: committed %.2f < baseline %.2f < platformer %.2f rad" % [committed, base, floaty])
+
+	# hop to turn: in the committed style, a jump with right held points the speed right
+	Feel.apply(player, "Committed runner")
+	player.teleport(FLAT, Vector3(0, 0, -1))
+	await _ticks(5)
+	player.velocity = Vector3(0, 0, -15)
+	Input.action_press("move_right")
+	Input.action_press("jump")
+	await _ticks(3)
+	_release_all()
+	var hop := absf(angle_difference(Vector2(0, -1).angle(), _heading()))
+	_check(hop > 1.2, "committed runner: a hop re-aims your speed where you press (%.2f rad)" % hop)
+	await _ticks(60)
+
+	# arena strafe: strafe-jumping builds speed past the run speed
+	Feel.apply(player, "Arena strafe")
+	player.teleport(FLAT, Vector3(0, 0, -1))
+	await _ticks(5)
+	Input.action_press("move_up")
+	await _ticks(40)
+	Input.action_release("move_up")
+	Input.action_press("move_right")
+	for i in 300:
+		# keep your right side at 80 degrees from where you're flying, as a strafe-jumper turns the mouse
+		var v := Vector2(player.velocity.x, player.velocity.z)
+		if v.length() > 0.5:
+			var r := v.normalized().rotated(deg_to_rad(80.0))
+			player.rotation.y = atan2(-r.y, r.x)
+		if i % 6 == 0:
+			Input.action_press("jump")
+		elif i % 6 == 2:
+			Input.action_release("jump")
+		await physics_frame
+	var strafe := player.speed()
+	_release_all()
+	_check(strafe > player.walk_speed * 1.3, "arena strafe: strafe-jumping gains speed (%.1f m/s from %.1f)" % [strafe, player.walk_speed])
+	await _ticks(60)
+
+	# double jump
+	Feel.apply(player, "Platformer")
+	player.teleport(FLAT, Vector3(0, 0, -1))
+	await _ticks(5)
+	Input.action_press("jump")
+	await _ticks(2)
+	Input.action_release("jump")
+	await _ticks(30)
+	var falling := player.velocity.y
+	Input.action_press("jump")
+	await _ticks(2)
+	Input.action_release("jump")
+	_check(falling < 0.5 and player.velocity.y > 3.0, "platformer: a second jump in the air (%.1f -> %.1f m/s up)" % [falling, player.velocity.y])
+	await _ticks(90)
+	Feel.apply(player, "Baseline")

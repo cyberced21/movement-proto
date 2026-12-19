@@ -23,10 +23,38 @@ Or open `project.godot` in Godot 4.7 and press F5.
 | 1 / 2 / 3 | Proving Lane / Gauntlet / ring course |
 | R | start the current place over |
 | F | back to the last checkpoint |
+| Tab | the feel panel: presets and every movement variable, live |
+| [ / ] | previous / next feel preset |
 | H | hide / show the help |
 | Esc | free the mouse (click to capture) |
 
 The crosshair turns orange when the hook can reach what you're looking at (25 m).
+
+## Feel presets (Tab)
+
+The movement has variables for gravity, momentum, friction and air control. The feel panel (Tab)
+shows them all as sliders, live, and switches between presets. Your tweaks save themselves
+(`user://feel.cfg`). **Copy** puts the values that differ from Baseline on the clipboard, ready
+to paste back.
+
+Each preset is tuned by ear toward a style of movement game, not taken from any game:
+
+- **Baseline:** the pre-calm movement: momentum, bunny hops, easy air steering.
+- **Committed runner:** fast, and at speed you can barely turn in the air. Each jump points your
+  speed where you press, so you hop off the ground to change direction.
+- **Wallrunner:** wall-runs that add speed, a double jump that re-aims you, slide hops and light
+  air strafing.
+- **Arena strafe:** classic arena-shooter physics. Strong ground friction, no air steering at all,
+  and speed comes from strafe-jumping: hold A or D and turn the mouse the same way while hopping.
+- **Air strafe:** the same idea with softer friction and a tiny air top-up, for bunny-hop chains.
+- **Heavy runner:** a body with weight. It's slow to get going and slow to stop, with very little
+  air control.
+- **Platformer:** the opposite, for contrast: instant air turns and a double jump.
+
+The main momentum variables (all in `scripts/player.gd`, presets in `scripts/feel.gd`):
+`air_model` (steer or strafe), `air_turn_falloff` (turning gets harder with speed), `air_drag`,
+`jump_redirect` (how much a jump re-aims you), `air_jumps`, `ground_model` (eased or classic
+friction), `gravity_scale`, `apex_hang` and `wallrun_gain`.
 
 ## The Proving Grounds (you start here)
 

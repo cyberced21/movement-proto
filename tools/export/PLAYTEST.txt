@@ -18,6 +18,8 @@ Right mouse / G   grappling hook: hold to reel in, let go to fly on, Space to ki
 1 / 2 / 3         Proving Lane / Gauntlet / ring course
 R                 start the current place over
 F                 back to the last checkpoint
+Tab               feel panel: movement presets and every variable, live
+[ / ]             previous / next feel preset
 H                 hide / show the help
 Esc               free the mouse (click to capture it again)
 

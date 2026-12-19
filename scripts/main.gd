@@ -19,6 +19,7 @@ const AREA_NAMES := ["Proving Lane", "Gauntlet", "Ring course"]
 var player: Player
 var course: Course
 var proving: Proving
+var feel: FeelPanel
 var area := Area.LANE
 var _grid: ImageTexture
 var _hud_time: Label
@@ -51,6 +52,12 @@ func _ready() -> void:
 	proving.gauntlet.player = player
 	course.finished.connect(_on_finished)
 	proving.gauntlet.finished.connect(_on_finished)
+	feel = FeelPanel.new()
+	feel.name = "FeelPanel"
+	feel.player = player
+	add_child(feel)
+	feel.preset = Feel.load_saved(player)
+	feel.preset_changed.connect(func(n: String) -> void: _banner("Feel: " + n, 1.5))
 	_build_hud()
 	go(Area.LANE)
 
@@ -89,6 +96,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_respawn()
 		KEY_H:
 			_hud_help.visible = not _hud_help.visible
+		KEY_TAB:
+			feel.toggle()
+		KEY_BRACKETLEFT:
+			feel.cycle(-1)
+		KEY_BRACKETRIGHT:
+			feel.cycle(1)
 
 
 func _physics_process(_delta: float) -> void:
@@ -126,7 +139,7 @@ func _process(delta: float) -> void:
 		var c := _active_course()
 		_hud_time.text = "%s   %s   ring %d / %d   best %s" % [AREA_NAMES[area], _clock(c.time), c.next,
 			c.rings.size(), _clock(c.best) if c.best < INF else "--"]
-	_hud_info.text = "%4.1f m/s   %s" % [player.speed(), player.state_name()]
+	_hud_info.text = "%4.1f m/s   %s\nfeel: %s" % [player.speed(), player.state_name(), feel.preset]
 	_banner_left -= delta
 	_hud_banner.visible = _banner_left > 0.0
 	_crosshair.modulate = Color(1.0, 0.62, 0.15) if _grapple_in_reach() else Color(1, 1, 1, 0.8)
@@ -363,6 +376,7 @@ func _build_hud() -> void:
 		"Crosshair turns orange when the hook can reach",
 		"",
 		"Blue walls are for running on, orange blocks for hooking.",
+		"Tab: the feel panel (presets and every movement variable)   [ ] switch feel preset",
 		"",
 		"1 Proving Lane (lessons)   2 Gauntlet (timed)   3 Ring course",
 		"R start over   F back to the last checkpoint   H hide this   Esc free the mouse",

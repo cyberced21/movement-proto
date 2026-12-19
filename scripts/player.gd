@@ -61,6 +61,40 @@ enum State { NORMAL, SLIDE, WALLRUN, MANTLE }
 ## m/s added when jumping out of a slide.
 @export var slide_jump_boost := 1.2
 
+@export_group("Momentum feel")
+## Scales gravity (1 = 9.8 m/s²).
+@export var gravity_scale := 1.0
+## Near the top of a jump (|vertical speed| < 1.5 m/s) gravity is cut by this share: a hang.
+@export_range(0.0, 0.9) var apex_hang := 0.0
+## How the air works. 0 steer: your velocity turns toward your keys at air_control rad/s, keeping
+## its speed. 1 strafe: classic arena-shooter air acceleration. Only the part of your speed along
+## your keys is topped up, to air_wishspeed, so you gain speed by strafing and turning the mouse
+## together.
+@export_range(0, 1) var air_model := 0
+## (strafe air) The most speed the air tops up along your keys (m/s). Small = strafe-jump gains.
+@export var air_wishspeed := 30.0
+## (steer air) Turning gets harder the faster you go: control / (1 + falloff × overspeed ratio).
+## High = committed momentum: you need the ground (a hop) to change direction.
+@export var air_turn_falloff := 0.0
+## Share of horizontal speed lost per second in the air.
+@export var air_drag := 0.0
+## How a jump off the ground re-aims your speed toward your keys: 0 keeps your direction, 1 points
+## all of it where you press (the "hop to turn" reset).
+@export_range(0.0, 1.0) var jump_redirect := 0.0
+## Extra jumps in the air (double jump = 1). Each re-aims your speed by air_jump_redirect.
+@export_range(0, 3) var air_jumps := 0
+@export_range(0.0, 1.0) var air_jump_redirect := 0.7
+## How the ground works. 0 ease: speed moves toward the target at ground_accel / ground_friction
+## (m/s²), and overspeed bleeds at overspeed_decay. 1 classic: friction takes a share of speed per
+## second (quake_friction, never less than stop_speed's worth) and keys add quake_accel × target
+## speed per second.
+@export_range(0, 1) var ground_model := 0
+@export var quake_friction := 6.0
+@export var stop_speed := 3.0
+@export var quake_accel := 10.0
+## m/s added along the wall when a wall-run starts.
+@export var wallrun_gain := 0.0
+
 @export_group("Air dash")
 @export var dash_enabled := true
 ## The dash's minimum speed (m/s); faster than that, it keeps your speed and re-aims it.
@@ -134,6 +168,8 @@ var camera: Camera3D
 var body_collision: CollisionShape3D
 var body_shape: CapsuleShape3D
 var grapple: Grapple
+## A panel (the feel panel) has the mouse: clicks don't capture it.
+var ui_open := false
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _coyote := 0.0
@@ -143,6 +179,7 @@ var _crouch := 0.0  # 0 = standing, 1 = fully crouched
 var _slide_boost_cooldown := 0.0
 var _since_land := 1.0  # time on the ground since the last landing (bunny-hop window)
 var _dashed := false  # dash used this airtime
+var _air_jumps_left := 0
 var _dash_float_left := 0.0
 var _fov_punch := 0.0
 var _fov := 85.0
@@ -238,7 +275,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-motion.relative.x * mouse_sensitivity)
 		var limit := deg_to_rad(max_pitch_deg)
 		_pitch = clampf(_pitch - motion.relative.y * mouse_sensitivity, -limit, limit)
-	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and not ui_open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
@@ -254,7 +292,8 @@ func _process(delta: float) -> void:
 	if grounded and spd > 0.5:
 		bob_target = head_bob * clampf(spd / sprint_speed, 0.0, 1.0) * (0.5 if _crouch > 0.5 else 1.0)
 	_bob_amp = lerpf(_bob_amp, bob_target, 1.0 - exp(-8.0 * delta))
-	var run := clampf(inverse_lerp(walk_speed, sprint_speed, spd), 0.0, 1.0)
+	var run := clampf(inverse_lerp(walk_speed, sprint_speed, spd), 0.0, 1.0) if sprint_speed > walk_speed + 0.01 \
+		else (1.0 if spd > walk_speed else 0.0)  # (some feels run and walk at one speed)
 	_bob_phase = fmod(_bob_phase + spd / lerpf(WALK_STRIDE, SPRINT_STRIDE, run) * PI * delta, TAU)
 	var bob := (0.5 - absf(sin(_bob_phase))) * _bob_amp
 	# landing dip: a critically damped spring back up, stepped with its exact solution
@@ -355,11 +394,14 @@ func _move(delta: float) -> void:
 		_coyote = coyote_time
 		_since_land += delta
 		_dashed = false
+		_air_jumps_left = air_jumps
 		_last_wall_normal = Vector3.ZERO
 	else:
 		_coyote -= delta
 		if _state != State.WALLRUN:  # the wall run handles its own vertical speed
-			var g := _gravity * (fall_gravity_mult if velocity.y < 0.0 and not on_rope and not flung else 1.0)
+			var g := _gravity * gravity_scale * (fall_gravity_mult if velocity.y < 0.0 and not on_rope and not flung else 1.0)
+			if absf(velocity.y) < 1.5 and not on_rope:
+				g *= 1.0 - apex_hang
 			if _dash_float_left > 0.0:
 				_dash_float_left -= delta
 				g *= 0.15
@@ -393,11 +435,20 @@ func _move(delta: float) -> void:
 		elif on_floor and _since_land <= bhop_window and spd > walk_speed:
 			spd += bhop_gain  # clean hop
 		if horizontal.length() > 0.01:
-			horizontal = horizontal.normalized() * minf(spd, _speed_cap())
+			horizontal = _redirect(horizontal.normalized(), wish, jump_redirect) * minf(spd, _speed_cap())
 		velocity.y = jump_velocity
 		_jump_buffer = 0.0
 		_coyote = 0.0
 		_state = State.NORMAL
+		jumped = true
+	elif _jump_buffer > 0.0 and not on_floor and _air_jumps_left > 0 and not on_rope \
+			and _state == State.NORMAL and _coyote <= 0.0:
+		# an air jump: up again, and the speed re-aimed toward your keys
+		_air_jumps_left -= 1
+		if horizontal.length() > 0.01:
+			horizontal = _redirect(horizontal.normalized(), wish, air_jump_redirect) * horizontal.length()
+		velocity.y = maxf(velocity.y, jump_velocity * 0.95)
+		_jump_buffer = 0.0
 		jumped = true
 	if Input.is_action_just_released("jump") and velocity.y > 0.0 and _state != State.WALLRUN \
 			and not on_rope and not flung:
@@ -471,6 +522,8 @@ func _on_land(fall_speed: float) -> void:
 ## momentum, steer it toward your input, bleed it off slowly, and not at all just after landing,
 ## so a quick jump carries all of it. Otherwise plain acceleration / friction.
 func _ground_move(delta: float, horizontal: Vector2, wish: Vector2, speed_goal: float) -> Vector2:
+	if ground_model == 1:
+		return _classic_ground(delta, horizontal, wish, speed_goal)
 	var spd := horizontal.length()
 	if spd > speed_goal + 0.2:
 		if _since_land > bhop_window:
@@ -487,18 +540,50 @@ func _ground_move(delta: float, horizontal: Vector2, wish: Vector2, speed_goal: 
 	return horizontal.move_toward(target, rate * delta)
 
 
+## Classic ground: friction takes a share of your speed (at least stop_speed's worth), except in
+## the hop window; keys add speed along themselves up to the target.
+func _classic_ground(delta: float, horizontal: Vector2, wish: Vector2, speed_goal: float) -> Vector2:
+	var spd := horizontal.length()
+	if spd > 0.001 and _since_land > bhop_window:
+		var drop := maxf(spd, stop_speed) * quake_friction * delta
+		horizontal *= maxf(spd - drop, 0.0) / spd
+	if wish != Vector2.ZERO:
+		var w := wish.normalized()
+		var add := speed_goal - horizontal.dot(w)
+		if add > 0.0:
+			horizontal += w * minf(quake_accel * speed_goal * delta, add)
+	return horizontal
+
+
 ## In the air. Slower than running pace: build up toward it. Faster: steer without losing speed
 ## (pulling back brakes). No air drag.
 func _air_move(delta: float, horizontal: Vector2, wish: Vector2, speed_goal: float) -> Vector2:
+	horizontal *= 1.0 - minf(air_drag * delta, 1.0)
 	if wish == Vector2.ZERO:
 		return horizontal
 	var w := wish.normalized()
+	if air_model == 1:
+		# strafe air: top up only the speed along your keys, to air_wishspeed. Turning the mouse
+		# while strafing keeps that part small, so speed keeps being added: strafe-jumping.
+		var add := minf(air_wishspeed, speed_goal) - horizontal.dot(w)
+		if add > 0.0:
+			horizontal += w * minf(air_accel * speed_goal * delta, add)
+		return horizontal
 	var spd := horizontal.length()
 	if spd < speed_goal:
 		return horizontal.move_toward(w * speed_goal, air_accel * delta)
 	if horizontal.dot(w) < -0.5 * spd:
 		return horizontal.move_toward(Vector2.ZERO, air_brake * delta)
-	return _turn_toward(horizontal / spd, w, air_control * delta) * spd
+	var over := maxf(spd - sprint_speed, 0.0) / sprint_speed
+	var control := air_control / (1.0 + air_turn_falloff * over)
+	return _turn_toward(horizontal / spd, w, control * delta) * spd
+
+
+## Turns unit `dir` toward the keys' direction by `share` of the angle between them (no keys: unchanged).
+static func _redirect(dir: Vector2, wish: Vector2, share: float) -> Vector2:
+	if wish == Vector2.ZERO or share <= 0.0:
+		return dir
+	return dir.rotated(dir.angle_to(wish.normalized()) * share)
 
 
 ## On the rope (from the hook's own steering): pushing adds speed where you push but never brakes
@@ -596,7 +681,12 @@ func _try_wallrun(input: Vector2) -> void:
 	_last_wall_normal = n
 	_wallrun_time = 0.0
 	_dashed = false
+	_air_jumps_left = air_jumps
 	velocity.y = maxf(velocity.y, wallrun_lift)  # a lift onto the wall
+	if wallrun_gain > 0.0 and along.length() > 0.01:
+		var boost := along.normalized() * wallrun_gain
+		velocity.x += boost.x
+		velocity.z += boost.z
 
 
 ## Running along the wall: keep (at least) running speed along it, hug it, float at first and slide
