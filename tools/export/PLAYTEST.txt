@@ -1,0 +1,29 @@
+Movement prototype - playtest build
+===================================
+
+Unzip it somewhere, then run MovementPrototype.exe.
+
+Windows may warn that the app is unrecognised (it isn't signed):
+click "More info", then "Run anyway".
+
+Needs a graphics card with Vulkan (most cards from the last ~8 years).
+
+Controls
+--------
+WASD / mouse      move / look
+Shift             sprint; in the air, dash (once per jump)
+Space             jump; at a ledge while pushing forward, mantle; on a wall, kick off
+Ctrl or C         crouch; while sprinting, slide (jump out of it to keep the speed)
+Right mouse / G   grappling hook: hold to reel in, let go to fly on, Space to kick off the rope
+R                 restart the course
+F                 back to the last ring
+H                 hide / show the help
+Esc               free the mouse (click to capture it again)
+
+The crosshair turns orange when the hook can reach what you're looking at.
+
+The course: fly through the 12 rings in order. The clock starts at ring 1 and stops at
+the finish; your best time is kept.
+
+Found a bug? Tell me what you were doing, and send the log:
+%APPDATA%\Godot\app_userdata\Movement Prototype\logs\godot.log
